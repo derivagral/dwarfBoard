@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import './styles.css';
-import { read, standings, utc, type Index } from './archive';
+import { read, standings, utcDate, type Index } from './archive';
 import { LeaderboardPlayer, LeaderboardVariantKey, Milestone } from './types';
 
 const milestones: Milestone[] = [18, 30, 36, 75, 100, 125, 200];
@@ -25,15 +25,21 @@ function sortedDungeons(player: LeaderboardPlayer): Array<[string, number]> {
   });
 }
 
-/** Title-case a lowercase dungeon name (e.g. "dark drythus" → "Dark Drythus"). */
-function dungeonDisplayName(name: string): string {
-  return name.replace(/\b\w/g, (c) => c.toUpperCase());
+function displayName(value?: string): string {
+  if (!value) return '—';
+  return value.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .split(/[\s_-]+/).filter(Boolean)
+    .map((word, i) => {
+      if (i && /^(a|an|and|of|the|to|in|for)$/i.test(word)) return word.toLowerCase();
+      return word.charAt(0).toUpperCase() + word.slice(1);
+    }).join(' ');
 }
 
 function buildTooltipText(player: LeaderboardPlayer): string {
   const lines = ['Dungeon clears (by first observation):'];
   for (const [name, count] of sortedDungeons(player)) {
-    lines.push(`- ${dungeonDisplayName(name)}: ${count}`);
+    lines.push(`- ${displayName(name)}: ${count}`);
   }
   lines.push('', 'Rupture milestones:');
   for (const m of milestones) lines.push(`- r${m}: ${hasCleared(player.ruptureLevel, m) ? 'cleared' : 'pending'}`);
@@ -75,21 +81,24 @@ export default function App() {
     return () => { active = false; };
   }, [selected, league, at]);
 
+  const needle = query.trim().toLowerCase();
   const results = (players ?? []).map((player, i) => ({ player, rank: i + 1 }))
-    .filter(({ player: p }) => [p.account, p.character, p.stance, p.subclass, p.primary, p.secondary]
-      .join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+    .filter(({ player: p }) => !needle || [p.account, p.character, p.stance, p.zone, p.subclass, p.primary, p.secondary]
+      .some(value => value && (value.toLowerCase().includes(needle) || displayName(value).toLowerCase().includes(needle))));
 
   return (
     <main className="page">
       <header className="header">
         <p className="eyebrow">DWARVEN REALMS / CURRENT SEASON</p>
         <h1>dwarfBoard</h1>
-        {dates.length > 0 && <p className="subtle">Partial coverage from {utc(dates[0])} · {dates.length} scans</p>}
+        {dates.length > 0 && <p className="subtle">Partial coverage from {utcDate(dates[0])} · {dates.length} scans</p>}
         <div className="controls">
           <label>Snapshot<select value={at ?? ''} onChange={e => setStamp(e.target.value)}>
-            {[...dates].reverse().map(d => <option key={d} value={d}>{utc(d)}</option>)}
+            {[...dates].reverse().map((d, i) => (
+              <option key={d} value={d}>{utcDate(d)} · Scan {dates.length - i}</option>
+            ))}
           </select></label>
-          <label>Search<input type="search" placeholder="Player, stance, subclass or sigil" value={query}
+          <label>Search<input type="search" placeholder="Player, zone, stance, subclass or sigil" value={query}
             onChange={e => setQuery(e.target.value)} /></label>
         </div>
       </header>
@@ -138,12 +147,12 @@ export default function App() {
                     {player.isOnline && <span className="online-dot" title="Online at capture" />}
                   </td>
                   <td>{stanceDisplayName(player.stance)}</td>
-                  <td>{player.zone || '-'}</td>
+                  <td>{displayName(player.zone)}</td>
                   <td>{player.buildScore}</td>
                   <td>
-                    <strong>{player.subclass || '—'}</strong>
+                    <strong>{displayName(player.subclass)}</strong>
                     {[player.primary, player.secondary].map((value, i) => value &&
-                      <div key={i} className="subtle">{i ? 'Secondary' : 'Primary'} · {value}</div>)}
+                      <div key={i} className="subtle">{i ? 'Secondary' : 'Primary'} · {displayName(value)}</div>)}
                   </td>
                   <td>{player.ruptureLevel}</td>
                   <td>{player.seenMinutesEstimate < 0 ? '—' :
@@ -164,7 +173,7 @@ export default function App() {
                         <ul>
                           {dungeonEntries.map(([name, count]) => (
                             <li key={name}>
-                              <span>{dungeonDisplayName(name)}:</span> {count} <small>{utc(player.dungeonFirstSeen[name])}</small>
+                              <span>{displayName(name)}:</span> {count} <small>{utcDate(player.dungeonFirstSeen[name])}</small>
                             </li>
                           ))}
                         </ul>

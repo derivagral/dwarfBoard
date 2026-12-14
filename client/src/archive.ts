@@ -34,6 +34,6 @@ export async function standings(season: string, league: string, at: string) {
   throw Error('Missing snapshot');
 }
 
-export function utc(stamp: string) {
-  return stamp.replace(/^(....)(..)(..)T(..)(..)(..)Z$/, '$1-$2-$3 · $4:$5:$6 UTC');
+export function utcDate(stamp?: string) {
+  return stamp ? stamp.slice(0, 8).replace(/^(....)(..)(..)$/, '$1-$2-$3') : '—';
 }

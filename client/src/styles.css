@@ -101,7 +101,6 @@ body {
 
 .inlineTooltip span {
   color: #d9e5ff;
-  text-transform: capitalize;
 }
 
 .online-dot {
@@ -128,7 +127,7 @@ input::placeholder { color: #9facda; }
 .scroll { overflow-x: auto; }
 .leaderboard { font-size: .9rem; font-variant-numeric: tabular-nums; }
 .leaderboard td { vertical-align: middle; overflow-wrap: anywhere; }
-.leaderboard td:nth-child(5) { max-width: 165px; color: #b9c3eb; }
+.leaderboard td:nth-child(5) { min-width: 110px; max-width: 165px; color: #b9c3eb; }
 .leaderboard td:nth-child(7) { min-width: 190px; }
 .leaderboard td:nth-child(8) { color: #90e5d6; font-weight: bold; }
 .leaderboard td:last-child { min-width: 104px; }
