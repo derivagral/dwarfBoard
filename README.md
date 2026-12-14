@@ -24,7 +24,7 @@ npm run dev
 
 On PowerShell use `$env:PYTHONPATH='etl/src'` instead of export. For Pages run `npm run build`. Vite uses /dwarfBoard/ as the production base.
 
-The Capture leaderboards workflow runs at minutes 17 and 47 UTC each hour on main, or manually. It needs Actions write access to repository contents and a branch that allows the bot to push. A successful run triggers the Pages workflow via workflow_run. Select GitHub Actions as the Pages source. Deployments also run on relevant main pushes. Check the Actions logs for failed polls. No bot token beyond GITHUB_TOKEN or database is needed.
+The Capture leaderboards workflow runs at minutes 29 and 59 UTC each hour on main, on changes to its workflow file, or manually. It needs Actions write access to repository contents and a branch that allows the bot to push. A successful run triggers the Pages workflow via workflow_run. Select GitHub Actions as the Pages source. Deployments also run on relevant main pushes. Check the Actions logs for failed polls. No bot token beyond GITHUB_TOKEN or database is needed.
 
 ## What the archive means
 
