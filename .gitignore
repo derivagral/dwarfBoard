@@ -212,3 +212,6 @@ node_modules/
 
 # Local ETL intermediate files (CSVs, temp)
 etl/data/*.csv
+
+/client/public/boards/
+/client/public/leaderboard.json

@@ -266,7 +266,7 @@ def build_leaderboard_rows(snapshot_paths: list[Path], interval_minutes: int = 1
         # Skip snapshots from a different season to avoid cross-season
         # data corruption (e.g. stale high rupture levels after a reset).
         snapshot_season = _extract_season_id(payload)
-        if current_season != "unknown" and snapshot_season != "unknown" and snapshot_season != current_season:
+        if snapshot_season != current_season:
             continue
 
         entries = _extract_entries(payload)

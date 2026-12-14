@@ -1,3 +1,7 @@
+# Seasonal collection
+
+See the [archive guide](../README.md) for the scheduled collector and Pages build. The tools below are legacy utilities.
+
 # dwarfBoard ETL (foundation)
 
 This directory contains the first ETL slice so we can keep building analytics independently of the client app.

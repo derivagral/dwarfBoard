@@ -2,6 +2,10 @@ import { Equipment, LeaderboardPayload, LeaderboardPlayer, SkillMods } from './t
 
 /** Raw shape coming from either the Python ETL (snake_case) or a pre-normalized payload (camelCase). */
 type LeaderboardJsonRow = {
+  id?: string;
+  subclass?: string;
+  primary?: string;
+  secondary?: string;
   account?: unknown;
   character?: unknown;
   class_name?: unknown;
@@ -170,6 +174,10 @@ export function normalizeRows(rows: unknown[]): LeaderboardPlayer[] {
       if (!row || typeof row !== 'object') return null;
       const data = row as LeaderboardJsonRow;
       return {
+        id: asString(data.id, ''),
+        subclass: asString(data.subclass, ''),
+        primary: asString(data.primary, ''),
+        secondary: asString(data.secondary, ''),
         account: asString(data.account),
         character: asString(data.character),
         className: asString(data.className ?? data.class_name),

@@ -1,23 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import './styles.css';
-import { leaderboardPlayers as mockPlayers } from './mockData';
-import { isPayloadWithVariants, normalizeRows, sanitizeDisplayString } from './normalize';
+import { read, standings, utc, type Index } from './archive';
 import { LeaderboardPlayer, LeaderboardVariantKey, Milestone } from './types';
 
 const milestones: Milestone[] = [18, 30, 36, 75, 100, 125, 200];
 const variants: Array<{ key: LeaderboardVariantKey; label: string }> = [
-  { key: 'solo', label: 'Solo' },
-  { key: 'fellowship', label: 'Fellowship' },
-  { key: 'hardcore_solo', label: 'Hardcore Solo' },
-  { key: 'hardcore_fellowship', label: 'Hardcore Fellowship' },
+  { key: 'regular', label: 'Regular' },
+  { key: 'hardcore', label: 'Hardcore' },
+  { key: 'ssf', label: 'SSF' },
 ];
 
 function hasCleared(playerRupture: number, milestone: Milestone): boolean {
   return playerRupture >= milestone;
 }
 
-/** Return dungeon entries sorted by first-completion timestamp (earliest first). */
+/** Return dungeon entries sorted by first-observed timestamp (earliest first). */
 function sortedDungeons(player: LeaderboardPlayer): Array<[string, number]> {
   return Object.entries(player.dungeons).sort((a, b) => {
     const tsA = player.dungeonFirstSeen[a[0]] ?? '';
@@ -33,7 +31,7 @@ function dungeonDisplayName(name: string): string {
 }
 
 function buildTooltipText(player: LeaderboardPlayer): string {
-  const lines = ['Dungeon clears (by first completion):'];
+  const lines = ['Dungeon clears (by first observation):'];
   for (const [name, count] of sortedDungeons(player)) {
     lines.push(`- ${dungeonDisplayName(name)}: ${count}`);
   }
@@ -42,118 +40,73 @@ function buildTooltipText(player: LeaderboardPlayer): string {
   return lines.join('\n');
 }
 
-function buildSkillSummary(player: LeaderboardPlayer): string {
-  if (!player.skillName) return '-';
-  if ((player.skillModifierCount ?? 0) <= 0) return player.skillName;
-  return `${player.skillName} (${player.skillModifierCount}/5)`;
-}
-
 /** Title-case a normalized stance value (e.g. "sword" → "Sword"). */
 function stanceDisplayName(stance: string): string {
   if (!stance || stance === 'unknown') return 'Unknown';
   return stance.charAt(0).toUpperCase() + stance.slice(1);
 }
 
-const EQUIPMENT_SLOT_LABELS: Record<string, string> = {
-  amulet: 'Amulet',
-  bracer: 'Bracer',
-  helmet: 'Helmet',
-  relic: 'Relic',
-  boots: 'Boots',
-  rings1: 'Ring 1',
-  rings2: 'Ring 2',
-};
-
 export default function App() {
-  const [variant, setVariant] = useState<LeaderboardVariantKey>('solo');
-  const [variantRows, setVariantRows] = useState<Record<LeaderboardVariantKey, LeaderboardPlayer[]>>({
-    solo: mockPlayers,
-    fellowship: [],
-    hardcore_solo: [],
-    hardcore_fellowship: [],
-  });
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [seasonId, setSeasonId] = useState<string | null>(null);
+  const [index, setIndex] = useState<Index>({});
+  const [variant, setVariant] = useState('ssf');
+  const [stamp, setStamp] = useState('');
+  const [query, setQuery] = useState('');
+  const [players, setPlayers] = useState<LeaderboardPlayer[] | null>(null);
+  const [error, setError] = useState('');
   const [openClearsKey, setOpenClearsKey] = useState<string | null>(null);
-  const [openBuildKey, setOpenBuildKey] = useState<string | null>(null);
+  const selected = Object.keys(index)[0];
+  const boards = index[selected] ?? {};
+  const league = boards[variant] ? variant : Object.keys(boards)[0];
+  const dates = boards[league] ?? [];
+  const at = stamp || dates[dates.length - 1];
 
   useEffect(() => {
-    async function loadLeaderboard(): Promise<void> {
-      try {
-        const response = await fetch('./leaderboard.json', { cache: 'no-store' });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const payload = await response.json();
-
-        if (Array.isArray(payload)) {
-          const normalized = normalizeRows(payload);
-          if (normalized.length === 0) throw new Error('empty leaderboard payload');
-          setVariantRows({ solo: normalized, fellowship: [], hardcore_solo: [], hardcore_fellowship: [] });
-          setLoadFailed(false);
-          return;
-        }
-
-        if (!isPayloadWithVariants(payload)) throw new Error('unexpected leaderboard payload shape');
-
-        if (typeof payload.seasonId === 'string') {
-          setSeasonId(payload.seasonId);
-        }
-
-        const normalizedVariants: Record<LeaderboardVariantKey, LeaderboardPlayer[]> = {
-          solo: normalizeRows(payload.variants.solo ?? []),
-          fellowship: normalizeRows(payload.variants.fellowship ?? []),
-          hardcore_solo: normalizeRows(payload.variants.hardcore_solo ?? []),
-          hardcore_fellowship: normalizeRows(payload.variants.hardcore_fellowship ?? []),
-        };
-        if (!Object.values(normalizedVariants).some((rows) => rows.length > 0)) {
-          throw new Error('empty leaderboard variants payload');
-        }
-
-        setVariantRows(normalizedVariants);
-        setVariant((current) => (normalizedVariants[current].length ? current : 'solo'));
-        setLoadFailed(false);
-      } catch {
-        setVariantRows({ solo: mockPlayers, fellowship: [], hardcore_solo: [], hardcore_fellowship: [] });
-        setVariant('solo');
-        setLoadFailed(true);
-      }
-    }
-
-    void loadLeaderboard();
+    read<Index>('leaderboard.json').then(setIndex).catch(() => setError('Could not load season index.'));
   }, []);
 
-  const players = variantRows[variant] ?? [];
-  const sourceLabel = useMemo(() => {
-    if (loadFailed) return `Using bundled fallback data (${players.length} rows).`;
-    return `Loaded generated leaderboard snapshot (${players.length} rows in ${variant.replace('_', ' ')}).`;
-  }, [loadFailed, players.length, variant]);
+  useEffect(() => {
+    if (!at) return;
+    let active = true;
+    setPlayers(null);
+    setError('');
+    standings(selected, league, at).then(rows => {
+      if (active) setPlayers(rows);
+    }).catch(() => { if (active) setError('This snapshot could not be loaded.'); });
+    return () => { active = false; };
+  }, [selected, league, at]);
+
+  const results = (players ?? []).map((player, i) => ({ player, rank: i + 1 }))
+    .filter(({ player: p }) => [p.account, p.character, p.stance, p.subclass, p.primary, p.secondary]
+      .join(' ').toLowerCase().includes(query.trim().toLowerCase()));
 
   return (
     <main className="page">
       <header className="header">
-        <h1>dwarfBoard Leaderboard{seasonId && <span className="subtle"> &mdash; Season {seasonId.replace(/^s/i, '')}</span>}</h1>
-        <p>Base view includes Level, Build, Rupture, and Seen Time / Rupture. Click clears/build badges for details.</p>
-        <p className="subtle">{sourceLabel}</p>
+        <p className="eyebrow">DWARVEN REALMS / CURRENT SEASON</p>
+        <h1>dwarfBoard</h1>
+        {dates.length > 0 && <p className="subtle">Partial coverage from {utc(dates[0])} · {dates.length} scans</p>}
+        <div className="controls">
+          <label>Snapshot<select value={at ?? ''} onChange={e => setStamp(e.target.value)}>
+            {[...dates].reverse().map(d => <option key={d} value={d}>{utc(d)}</option>)}
+          </select></label>
+          <label>Search<input type="search" placeholder="Player, stance, subclass or sigil" value={query}
+            onChange={e => setQuery(e.target.value)} /></label>
+        </div>
       </header>
-
       <section className="variantTabs" aria-label="Leaderboard type">
-        {variants.map(({ key, label }) => (
-          <button
-            key={key}
-            className={`variantTab ${variant === key ? 'active' : ''}`}
-            onClick={() => {
-              setVariant(key);
-              setOpenClearsKey(null);
-              setOpenBuildKey(null);
-            }}
-            disabled={(variantRows[key] ?? []).length === 0}
-            type="button"
-          >
+        {variants.filter(v => boards[v.key]).map(({ key, label }) => (
+          <button key={key} className={`variantTab ${league === key ? 'active' : ''}`}
+            aria-pressed={league === key} onClick={() => { setVariant(key); setStamp(''); }}>
             {label}
           </button>
         ))}
       </section>
-
-      <section>
+      <p className="subtle" role="status">{error || (players
+        ? `${results.length} of ${players.length} ranked players · Green dots indicate online at capture · Clears ordered by first observation`
+        : 'Loading archive…')}</p>
+      <p className="subtle">Estimated online time through this snapshot counts half an interval when status changes.
+        Missing samples and gaps over 45 minutes are excluded. A dash means insufficient data.</p>
+      <section className="scroll">
         <table className="leaderboard">
           <thead>
             <tr>
@@ -165,76 +118,37 @@ export default function App() {
               <th>Level</th>
               <th>Build</th>
               <th>Rupture</th>
-              <th>Seen Time / Rupture</th>
+
+              <th>Est. online</th>
               <th>Clears</th>
             </tr>
           </thead>
           <tbody>
-            {players.map((player, idx) => {
-              const rowKey = `${player.account}-${player.character}`;
-              const skillMods = player.skillMods ?? {};
-              const equipment = player.equipment ?? {};
+            {results.map(({ player, rank }) => {
+              const rowKey = player.id!;
               const dungeonEntries = sortedDungeons(player);
               return (
                 <tr key={rowKey}>
-                  <td>{idx + 1}</td>
+                  <td>{rank}</td>
                   <td>
                     {player.account}
-                    {player.variantHistory && player.variantHistory.length > 1 && (
-                      <span className="badge subtle" title={`Also seen in: ${player.variantHistory.filter((v) => v !== variant).join(', ')}`}>
-                        {' '}ex-{player.variantHistory.find((v) => v !== variant)}
-                      </span>
-                    )}
                   </td>
                   <td>
                     {player.character}
-                    {player.isOnline && <span className="online-dot" title="Online now" />}
+                    {player.isOnline && <span className="online-dot" title="Online at capture" />}
                   </td>
                   <td>{stanceDisplayName(player.stance)}</td>
                   <td>{player.zone || '-'}</td>
                   <td>{player.buildScore}</td>
                   <td>
-                    <button
-                      className="badge"
-                      type="button"
-                      onClick={() => setOpenBuildKey(openBuildKey === rowKey ? null : rowKey)}
-                      title="Build details"
-                    >
-                      {buildSkillSummary(player)}
-                    </button>
-                    {openBuildKey === rowKey && (
-                      <div className="inlineTooltip">
-                        <strong>Modifiers</strong>
-                        <ul>
-                          {Object.entries(skillMods).map(([slot, value]) => (
-                            <li key={slot}>
-                              <span>{slot}:</span> {sanitizeDisplayString(value ?? '') || 'n/a'}
-                            </li>
-                          ))}
-                        </ul>
-                        {Object.keys(equipment).length > 0 && (
-                          <>
-                            <strong>Equipment</strong>
-                            <ul>
-                              {Object.entries(equipment).map(([slot, value]) => (
-                                <li key={slot}>
-                                  <span>{EQUIPMENT_SLOT_LABELS[slot] ?? slot}:</span>{' '}
-                                  {sanitizeDisplayString(value ?? '') || 'n/a'}
-                                </li>
-                              ))}
-                            </ul>
-                          </>
-                        )}
-                      </div>
-                    )}
+                    <strong>{player.subclass || '—'}</strong>
+                    {[player.primary, player.secondary].map((value, i) => value &&
+                      <div key={i} className="subtle">{i ? 'Secondary' : 'Primary'} · {value}</div>)}
                   </td>
                   <td>{player.ruptureLevel}</td>
-                  <td>
-                    {player.seenMinutesEstimate < 0
-                      ? <span className="subtle">&lt;10m</span>
-                      : <>{player.seenTimePerRupture}m<span className="subtle"> ({player.seenMinutesEstimate}m total)</span></>
-                    }
-                  </td>
+                  <td>{player.seenMinutesEstimate < 0 ? '—' :
+                    player.seenMinutesEstimate > 0 && player.seenMinutesEstimate < 1 ? '<1m' :
+                    Math.round(player.seenMinutesEstimate).toLocaleString() + 'm'}</td>
                   <td>
                     <button
                       className="badge"
@@ -246,11 +160,11 @@ export default function App() {
                     </button>
                     {openClearsKey === rowKey && (
                       <div className="inlineTooltip">
-                        <strong>Dungeon clears (first completion order)</strong>
+                        <strong>Dungeon clears (first observation order)</strong>
                         <ul>
                           {dungeonEntries.map(([name, count]) => (
                             <li key={name}>
-                              <span>{dungeonDisplayName(name)}:</span> {count}
+                              <span>{dungeonDisplayName(name)}:</span> {count} <small>{utc(player.dungeonFirstSeen[name])}</small>
                             </li>
                           ))}
                         </ul>

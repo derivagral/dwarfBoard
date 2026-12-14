@@ -119,3 +119,21 @@ body {
     padding: 16px;
   }
 }
+.header h1 { margin: 6px 0 22px; font-size: 2.3rem; letter-spacing: -1.5px; }
+.header .eyebrow { font-size: .72rem; letter-spacing: .17em; font-weight: 700; color: #8eb4ff; }
+.controls { display: flex; flex-wrap: wrap; gap: 14px; }
+.controls label { display: grid; gap: 6px; color: #b9c3eb; font-size: .85rem; flex: 1 1 255px; min-width: 0; }
+select, input { min-width: 0; font: inherit; color: #ecf0ff; padding: 10px; border-radius: 7px; background: #171f38; border: 1px solid #37477e; }
+input::placeholder { color: #9facda; }
+.scroll { overflow-x: auto; }
+.leaderboard { font-size: .9rem; font-variant-numeric: tabular-nums; }
+.leaderboard td { vertical-align: middle; overflow-wrap: anywhere; }
+.leaderboard td:nth-child(5) { max-width: 165px; color: #b9c3eb; }
+.leaderboard td:nth-child(7) { min-width: 190px; }
+.leaderboard td:nth-child(8) { color: #90e5d6; font-weight: bold; }
+.leaderboard td:last-child { min-width: 104px; }
+.leaderboard tr:hover td { background: #202944; }
+.leaderboard .inlineTooltip { min-width: 215px; }
+.inlineTooltip small { display: block; color: #9facda; }
+.variantTab { font-weight: 600; padding: 8px 18px; }
+.variantTab.active { background: #b5caff; color: #10172a; }

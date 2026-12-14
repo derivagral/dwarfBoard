@@ -8,6 +8,11 @@ on:
       - 'etl/**'
       - '.github/workflows/static.yml'
   workflow_dispatch:
+  # A push using GITHUB_TOKEN does not trigger the push workflow.
+  workflow_run:
+    workflows: ["Capture leaderboards"]
+    branches: [main]
+    types: [completed]
 
 permissions:
   contents: read
@@ -20,10 +25,13 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
 
       # Snapshot data is now committed to the repo under etl/data/raw/,
       # so no artifact download step is needed.
@@ -39,7 +47,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
           cache-dependency-path: client/package-lock.json
 

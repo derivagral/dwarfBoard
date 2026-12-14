@@ -1,6 +1,6 @@
 export type Milestone = 18 | 30 | 36 | 75 | 100 | 125 | 200;
 
-export type LeaderboardVariantKey = 'solo' | 'fellowship' | 'hardcore_solo' | 'hardcore_fellowship';
+export type LeaderboardVariantKey = 'regular' | 'hardcore' | 'ssf';
 
 export interface SkillMods {
   goblet?: string;
@@ -21,6 +21,10 @@ export interface Equipment {
 }
 
 export interface LeaderboardPlayer {
+  id?: string;
+  subclass?: string;
+  primary?: string;
+  secondary?: string;
   account: string;
   character: string;
   className: string;

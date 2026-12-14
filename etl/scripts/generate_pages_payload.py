@@ -1,92 +1,69 @@
-"""Generate the leaderboard JSON payload consumed by the Pages client.
-
-Supports two modes:
-  1. If pre-fetched snapshots exist (e.g. from the fetch workflow artifact),
-     aggregate those directly — no network calls.
-  2. Otherwise, fetch live from the load balancer for each variant.
-
-Per-variant errors are caught so a single failed variant doesn't block
-the entire deploy.
-"""
-
-from __future__ import annotations
-
+"""Build an offline index and independently playable UTC days for Pages."""
 import json
-import sys
+from collections import defaultdict
 from pathlib import Path
-from urllib.parse import urlencode
 
-from dwarfboard_etl.fetch import fetch_snapshot
-from dwarfboard_etl.leaderboard import reconcile_variant_transitions, run_leaderboard_pipeline
+from dwarfboard_etl.archive import Activity, current_folder, delta, replay
+from dwarfboard_etl.leaderboard import (
+    _extract_dungeons, _split_name,
+)
 
-BASE_URL = "http://loadbalancer-prod-1ac6c83-453346156.us-east-1.elb.amazonaws.com/leaderboards/scores/?"
-VARIANTS: dict[str, dict[str, str]] = {
-    "solo": {"fellowship": "false", "hardcore": "false"},
-    "fellowship": {"fellowship": "true", "hardcore": "false"},
-    "hardcore_solo": {"fellowship": "false", "hardcore": "true"},
-    "hardcore_fellowship": {"fellowship": "true", "hardcore": "true"},
-}
+PUBLIC = Path("client/public")
 
 
-def _has_snapshots(directory: Path) -> bool:
-    """Check whether a directory has any non-meta JSON snapshots."""
-    if not directory.is_dir():
-        return False
-    return any(
-        p.suffix == ".json" and p.name != "latest.json" and not p.name.endswith(".meta.json")
-        for p in directory.iterdir()
-    )
+def player(entry, first, stamp, activity):
+    uid = entry["id"]
+    account, character = _split_name(entry["name"])
+    build = entry.get("build") or {}
+    sigils = build.get("sigils") or {}
+    dungeons = _extract_dungeons(entry)
+    for name in dungeons:
+        first.setdefault(name, stamp)
+    row = dict(id=uid, account=account, character=character, stance=build.get("stance"),
+               subclass=build.get("subclass"), primary=sigils.get("primary"),
+               secondary=sigils.get("secondary"), buildScore=int(entry["level"]),
+               ruptureLevel=int(entry["raptureLevel"]), zone=entry.get("zone"),
+               isOnline=entry.get("isOnline"), dungeons=dungeons,
+               dungeonFirstSeen={k: first[k] for k in dungeons})
+    row["seenMinutesEstimate"] = round(activity.minutes.get(uid, -1), 2)
+    return row
 
 
-def _build_variant(key: str, query: dict[str, str], snapshots_base: Path) -> tuple[str, list[dict[str, object]]]:
-    """Build rows for a single variant, fetching live only if no local snapshots exist."""
-    variant_dir = snapshots_base / key
-    csv_path = Path("etl/data") / f"leaderboard_{key}.csv"
-
-    if not _has_snapshots(variant_dir):
-        url = f"{BASE_URL}{urlencode(query)}"
-        print(f"  [{key}] No local snapshots, fetching live from {url}")
-        fetch_snapshot(url, variant_dir)
-    else:
-        print(f"  [{key}] Using {sum(1 for _ in variant_dir.glob('*.json'))} existing snapshots")
-
-    return run_leaderboard_pipeline(variant_dir, csv_path, interval_minutes=10)
+def observations():
+    folder = current_folder()
+    for stamp, boards in replay(folder):
+        for league, rows in boards.items():
+            yield folder.name, league, stamp, rows
 
 
-def main() -> None:
-    Path("client/public").mkdir(parents=True, exist_ok=True)
-    Path("etl/data").mkdir(parents=True, exist_ok=True)
+def main():
+    (PUBLIC / "boards").mkdir(parents=True, exist_ok=True)
+    index = defaultdict(lambda: defaultdict(list))
+    first_seen = defaultdict(dict)
+    activity = defaultdict(Activity)
+    previous = {}
+    days = defaultdict(list)
+    for season, league, stamp, entries in observations():
+        key = season, league
+        activity[key].sample(stamp, entries)
+        rows = [player(e, first_seen[season, league, e["id"]], stamp, activity[key]) for e in entries]
+        day = stamp[:8]
+        filename = f"boards/{season}-{league}-{day}.json"
+        if filename not in days:
+            previous[key] = []
+        days[filename].append(dict(stamp=stamp, **delta(previous[key], rows)))
+        previous[key] = rows
+        index[season][league].append(stamp)
 
-    snapshots_base = Path("etl/data/raw")
-    payload: dict[str, object] = {"variants": {}}
-    errors: list[str] = []
-    detected_season: str | None = None
-
-    for key, query in VARIANTS.items():
-        try:
-            season_id, rows = _build_variant(key, query, snapshots_base)
-            payload["variants"][key] = rows  # type: ignore[index]
-            if detected_season is None and season_id != "unknown":
-                detected_season = season_id
-            print(f"  [{key}] {len(rows)} rows (season={season_id})")
-        except Exception as exc:
-            print(f"  [{key}] FAILED: {exc}", file=sys.stderr)
-            errors.append(key)
-            payload["variants"][key] = []  # type: ignore[index]
-
-    reconcile_variant_transitions(payload["variants"])  # type: ignore[arg-type]
-
-    if detected_season:
-        payload["seasonId"] = detected_season
-
-    out_path = Path("client/public/leaderboard.json")
-    out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-
-    total = sum(len(v) for v in payload["variants"].values())
-    print(f"Wrote {total} total rows across {len(VARIANTS)} variants to {out_path}")
-
-    if errors:
-        print(f"WARNING: {len(errors)} variant(s) failed: {', '.join(errors)}", file=sys.stderr)
+    if not index:
+        raise ValueError("No snapshot data")
+    for old in (PUBLIC / "boards").glob("*.json"):
+        if f"boards/{old.name}" not in days:
+            old.unlink()
+    for name, frames in days.items():
+        (PUBLIC / name).write_text(json.dumps(frames, separators=(",", ":")), encoding="utf8")
+    (PUBLIC / "leaderboard.json").write_text(json.dumps(index, indent=2), encoding="utf8")
+    print(f"Built {len(days)} league days across {len(index)} seasons")
 
 
 if __name__ == "__main__":
